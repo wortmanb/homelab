@@ -79,6 +79,7 @@
       command: >
         openssl req -new -newkey rsa:4096 -days 3650 -nodes -x509
         -subj "/C=US/ST=State/L=City/O=Homelab/CN=vault.lab.thewortmans.org"
+        -addext "subjectAltName=DNS:vault.lab.thewortmans.org,DNS:vault,IP:{{ ansible_default_ipv4.address }}"
         -keyout {{ vault_tls_dir }}/vault-key.pem
         -out {{ vault_tls_dir }}/vault-cert.pem
       args:
@@ -93,6 +94,14 @@
       loop:
         - "{{ vault_tls_dir }}/vault-key.pem"
         - "{{ vault_tls_dir }}/vault-cert.pem"
+
+    # Clients must trust this self-signed cert (VAULT_CACERT), otherwise the
+    # CLI fails with "x509: certificate signed by unknown authority".
+    - name: Fetch Vault TLS certificate to the controller
+      fetch:
+        src: "{{ vault_tls_dir }}/vault-cert.pem"
+        dest: "{{ lookup('env', 'HOME') }}/.vault/vault-ca.pem"
+        flat: yes
 
     - name: Create Vault configuration file
       copy:
