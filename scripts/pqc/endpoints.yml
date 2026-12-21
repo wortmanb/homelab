@@ -1,0 +1,106 @@
+# PQC audit targets (read by scripts/pqc/audit.py).
+#
+# Format: a deliberately small YAML subset so audit.py can parse it with the
+# standard library alone: two top-level keys, block lists, `key: value` scalars,
+# full-line `#` comments. No anchors, no flow style, no multi-line strings.
+#
+# tls:  one item per TLS endpoint. `host` + `port` are required; `sni` overrides
+#       the server name sent in the ClientHello (default: `host` when it is a
+#       DNS name, none for an IP). `service` groups endpoints on the dashboard.
+# ssh:  `exclude` lists fnmatch patterns (alias or resolved hostname) to skip;
+#       `extra` lists aliases to probe beyond ansible/inventory/* and ~/.ssh/config.
+
+tls:
+  # --- Lab backends, probed directly (not through the Caddy front door) ---
+  - name: vault
+    service: vault
+    host: vault.lab.thewortmans.org
+    port: 8200
+  - name: proxmox-pve1
+    service: proxmox
+    host: 192.168.10.21
+    port: 8006
+    sni: pve1.lab.thewortmans.org
+  - name: truenas
+    service: truenas
+    host: 192.168.1.195
+    port: 443
+    sni: truenas.lab.thewortmans.org
+  - name: es-lab2-01
+    service: elasticsearch
+    host: 192.168.10.110
+    port: 9200
+  - name: es-lab2-02
+    service: elasticsearch
+    host: 192.168.10.111
+    port: 9200
+  - name: es-lab2-03
+    service: elasticsearch
+    host: 192.168.10.112
+    port: 9200
+  - name: es-lab2-04
+    service: elasticsearch
+    host: 192.168.10.113
+    port: 9200
+  - name: es-lab2-05
+    service: elasticsearch
+    host: 192.168.10.114
+    port: 9200
+  - name: es-lab2-06
+    service: elasticsearch
+    host: 192.168.10.115
+    port: 9200
+  - name: es01
+    service: elasticsearch
+    host: es01.lab.thewortmans.org
+    port: 9200
+  - name: kibana-lab2-kb-01
+    service: kibana
+    host: 192.168.10.116
+    port: 5601
+  - name: fleet-lab2-fl-01
+    service: fleet
+    host: 192.168.10.117
+    port: 8220
+  - name: minio
+    service: minio
+    host: 192.168.10.210
+    port: 9000
+  - name: unifi-udm
+    service: unifi
+    host: 192.168.1.1
+    port: 443
+  - name: nginx-lb
+    service: nginx-lb
+    host: nginx-lb.lab.thewortmans.org
+    port: 443
+
+  # --- Front doors ---
+  # Caddy on infra terminates TLS for *.lab.thewortmans.org (ES, Kibana, MinIO,
+  # TrueNAS, Proxmox, UniFi names all resolve here).
+  - name: caddy-infra
+    service: caddy
+    host: kibana.lab.thewortmans.org
+    port: 443
+  # Public, served by the Cloudflare edge.
+  - name: cchs-makerspace
+    service: cloudflare
+    host: cchs.makerspace.hcbent.com
+    port: 443
+  - name: hcbent
+    service: cloudflare
+    host: hcbent.com
+    port: 443
+  - name: www-hcbent
+    service: cloudflare
+    host: www.hcbent.com
+    port: 443
+
+ssh:
+  exclude:
+    # Retired k3s cluster (out of scope, HCB-517).
+    - kube0[1-6]
+    - kube0[1-6].*
+    # Third-party service, not ours.
+    - github.com
+  extra: []
