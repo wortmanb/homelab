@@ -1,0 +1,33 @@
+---
+# pqc_ssh: post-quantum SSH key exchange (HCB-523, parent HCB-517)
+
+# prefer  = PQ KEX first, then the host's classical defaults (no client breaks)
+# require = PQ KEX only (classical clients are refused). NOT used yet: first
+#           review the 14-day discovery report of classical-only clients.
+pqc_ssh_mode: prefer
+
+# Hybrid PQ KEX names in preference order. Names the host's sshd does not
+# support are filtered out; a host with no mlkem768x25519-sha256 is skipped.
+pqc_ssh_pq_kex:
+  - mlkem768x25519-sha256
+  - sntrup761x25519-sha512
+  - sntrup761x25519-sha512@openssh.com
+
+# The algorithm that gates the role (OpenSSH >= 9.9).
+pqc_ssh_required_kex: mlkem768x25519-sha256
+
+# Discovery logging. Measured on OpenSSH 9.9p1: VERBOSE does NOT record the
+# negotiated KEX; only DEBUG1 logs "kex: algorithm: <name>" (one line per
+# connection, among ~50 debug1 lines). DEBUG1 is therefore the minimum.
+# Filter at the Elastic Agent (see docs/pqc-ssh-discovery.md).
+pqc_ssh_log_level: DEBUG1
+pqc_ssh_manage_log_level: true
+
+pqc_ssh_dropin: /etc/ssh/sshd_config.d/10-pqc.conf
+pqc_ssh_sshd_bin: /usr/sbin/sshd
+pqc_ssh_hostkey: /etc/ssh/ssh_host_ed25519_key
+
+# Fresh-session probe from the controller after reload.
+pqc_ssh_probe: true
+pqc_ssh_probe_host: "{{ ansible_host | default(inventory_hostname) }}"
+pqc_ssh_probe_user: "{{ ansible_user | default('') }}"

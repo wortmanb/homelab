@@ -10,6 +10,12 @@ k8s_workers:
   - name: kube03
     ip: 192.168.10.239
 
+# PQC (HCB-523): hybrid ML-KEM first, classical groups kept as fallback.
+# Needs nginx built against OpenSSL >= 3.5 (X25519MLKEM768); older builds
+# reject the name and `nginx -t` fails, which stops the role before reload.
+nginx_ssl_ecdh_curve: "X25519MLKEM768:X25519:secp384r1"
+nginx_pqc_access_log: /var/log/nginx/pqc-access.log
+
 # NGINX configuration parameters
 nginx_config:
   lb_method: "least_conn"

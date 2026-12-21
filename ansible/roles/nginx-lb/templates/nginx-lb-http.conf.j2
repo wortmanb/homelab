@@ -4,6 +4,18 @@
 # Purpose: Load balances HTTP/HTTPS traffic to worker nodes for NodePort services
 
 # ============================================
+# PQC DISCOVERY LOGGING (HCB-523)
+# ============================================
+# Records the negotiated TLS protocol and key-exchange group per request so a
+# 14-day report can find clients that still use TLS 1.2 / classical groups.
+# $ssl_curve is empty for plain HTTP and for TLS 1.2 with non-ECDHE suites.
+# Written to its own file: the stock access_log stays untouched.
+log_format pqc_discovery '$remote_addr - $remote_user [$time_local] "$request" '
+                         '$status $body_bytes_sent "$http_referer" "$http_user_agent" '
+                         'ssl_protocol=$ssl_protocol ssl_curve=$ssl_curve';
+access_log {{ nginx_pqc_access_log }} pqc_discovery;
+
+# ============================================
 # UPSTREAM DEFINITIONS - NodePort Services
 # ============================================
 # Each upstream targets worker nodes on the NodePort
@@ -36,7 +48,8 @@ server {
     ssl_certificate_key /etc/ssl/private/ssl-cert-snakeoil.key;
 
     # SSL Settings
-    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_protocols TLSv1.2 TLSv1.3;  # TLSv1.2 stays until discovery shows no client needs it
+    ssl_ecdh_curve {{ nginx_ssl_ecdh_curve }};
     ssl_ciphers HIGH:!aNULL:!MD5;
     ssl_prefer_server_ciphers on;
 

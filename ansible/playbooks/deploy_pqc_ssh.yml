@@ -1,0 +1,20 @@
+---
+# Post-quantum SSH key exchange, "prefer" mode (HCB-523 / HCB-517).
+#
+# One host at a time (serial: 1); any failure aborts the run (max_fail_percentage 0)
+# so a bad change never spreads. Hosts without ML-KEM are skipped and reported.
+#
+# Usage (always limit to the hosts you mean; no classical algorithm is removed):
+#   ansible-playbook -i inventory/home playbooks/deploy_pqc_ssh.yml --limit qbt --check --diff
+#   ansible-playbook -i inventory/home playbooks/deploy_pqc_ssh.yml --limit qbt
+#
+# pqc_ssh_mode=require is NOT used yet.
+
+- name: Deploy PQ SSH key exchange
+  hosts: "{{ pqc_hosts | default('all:!k8s:!new_vms') }}"
+  become: true
+  gather_facts: true
+  serial: 1
+  max_fail_percentage: 0
+  roles:
+    - role: ../roles/pqc_ssh

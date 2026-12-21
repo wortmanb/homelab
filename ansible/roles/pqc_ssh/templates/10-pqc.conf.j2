@@ -1,0 +1,12 @@
+# {{ ansible_managed }}  (role pqc_ssh, HCB-523)
+# Mode: {{ pqc_ssh_mode }}
+# Rollback: remove this file, `sshd -t`, `systemctl reload ssh`.
+{% if pqc_ssh_mode == 'require' %}
+KexAlgorithms {{ pqc_ssh_pq_effective | join(',') }}
+{% else %}
+KexAlgorithms {{ (pqc_ssh_pq_effective + pqc_ssh_classical) | join(',') }}
+{% endif %}
+{% if pqc_ssh_manage_log_level %}
+# Discovery: log the negotiated KEX per connection (see role README).
+LogLevel {{ pqc_ssh_log_level }}
+{% endif %}

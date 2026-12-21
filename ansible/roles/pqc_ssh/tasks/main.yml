@@ -1,0 +1,124 @@
+---
+# Deploy /etc/ssh/sshd_config.d/10-pqc.conf one host at a time (run the play
+# with serial: 1). Existing sessions survive a reload; the control connection
+# stays open while the new config is probed with a fresh session.
+# Rollback is automatic on failure (rescue) and manual: delete the drop-in and
+# `systemctl reload ssh`.
+
+- name: Ask sshd which KEX algorithms it supports
+  ansible.builtin.command: "{{ pqc_ssh_sshd_bin }} -T -f /dev/null -h {{ pqc_ssh_hostkey }}"
+  register: pqc_ssh_defaults
+  changed_when: false
+  check_mode: false
+
+- name: Read supported KEX names
+  ansible.builtin.command: ssh -Q kex
+  register: pqc_ssh_supported
+  changed_when: false
+  check_mode: false
+
+- name: Compute KEX lists
+  ansible.builtin.set_fact:
+    pqc_ssh_supported_list: "{{ pqc_ssh_supported.stdout_lines }}"
+    pqc_ssh_default_list: >-
+      {{ (pqc_ssh_defaults.stdout_lines
+          | select('match', '^kexalgorithms ')
+          | first | regex_replace('^kexalgorithms ', '')).split(',') }}
+
+- name: Select PQ and classical algorithms
+  ansible.builtin.set_fact:
+    pqc_ssh_pq_effective: "{{ pqc_ssh_pq_kex | select('in', pqc_ssh_supported_list) | list }}"
+    pqc_ssh_classical: "{{ pqc_ssh_default_list | difference(pqc_ssh_pq_kex) }}"
+
+- name: Record hosts without ML-KEM
+  ansible.builtin.set_fact:
+    pqc_ssh_skipped: "{{ pqc_ssh_required_kex not in pqc_ssh_supported_list }}"
+
+- name: Report host skipped (no ML-KEM in this OpenSSH)
+  ansible.builtin.debug:
+    msg: >-
+      SKIPPED {{ inventory_hostname }}: {{ pqc_ssh_required_kex }} is not supported
+      (PQ available: {{ pqc_ssh_pq_effective | join(',') or 'none' }}). Upgrade OpenSSH to 9.9+ to enable.
+  when: pqc_ssh_skipped
+
+- name: Apply PQ KEX configuration
+  when: not pqc_ssh_skipped
+  block:
+    - name: Assert mode is valid
+      ansible.builtin.assert:
+        that: pqc_ssh_mode in ['prefer', 'require']
+
+    - name: Back up an existing drop-in
+      ansible.builtin.copy:
+        src: "{{ pqc_ssh_dropin }}"
+        dest: /root/10-pqc.conf.pre-hcb523
+        remote_src: true
+        mode: "0600"
+        force: false
+      failed_when: false
+
+    - name: Stat the drop-in before the change
+      ansible.builtin.stat:
+        path: "{{ pqc_ssh_dropin }}"
+      register: pqc_ssh_before
+
+    - name: Write the drop-in
+      ansible.builtin.template:
+        src: 10-pqc.conf.j2
+        dest: "{{ pqc_ssh_dropin }}"
+        owner: root
+        group: root
+        mode: "0644"
+      register: pqc_ssh_written
+
+    - name: Validate sshd configuration
+      ansible.builtin.command: "{{ pqc_ssh_sshd_bin }} -t"
+      changed_when: false
+
+    - name: Reload sshd (existing sessions stay up)
+      ansible.builtin.service:
+        name: "{{ 'ssh' if ansible_facts.os_family == 'Debian' else 'sshd' }}"
+        state: reloaded
+      when: pqc_ssh_written is changed
+
+    - name: Probe a fresh SSH session from the controller
+      ansible.builtin.command: >-
+        ssh -v -F /dev/null -o ControlMaster=no -o ControlPath=none -o BatchMode=yes
+        -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
+        -o KexAlgorithms={{ pqc_ssh_pq_effective | first }}
+        {{ (pqc_ssh_probe_user ~ '@') if pqc_ssh_probe_user else '' }}{{ pqc_ssh_probe_host }} true
+      delegate_to: localhost
+      become: false
+      register: pqc_ssh_probe_result
+      changed_when: false
+      failed_when: >-
+        pqc_ssh_probe_result.rc != 0 or
+        ('kex: algorithm: ' ~ pqc_ssh_pq_effective | first) not in pqc_ssh_probe_result.stderr
+      when: pqc_ssh_probe | bool
+
+    - name: Report result
+      ansible.builtin.debug:
+        msg: "{{ inventory_hostname }}: PQ KEX active, mode={{ pqc_ssh_mode }}, KEX={{ pqc_ssh_pq_effective | join(',') }}"
+
+  rescue:
+    - name: ROLLBACK - restore previous drop-in
+      ansible.builtin.copy:
+        src: /root/10-pqc.conf.pre-hcb523
+        dest: "{{ pqc_ssh_dropin }}"
+        remote_src: true
+        mode: "0644"
+      when: pqc_ssh_before.stat.exists | default(false)
+
+    - name: ROLLBACK - remove the drop-in
+      ansible.builtin.file:
+        path: "{{ pqc_ssh_dropin }}"
+        state: absent
+      when: not (pqc_ssh_before.stat.exists | default(false))
+
+    - name: ROLLBACK - validate and reload
+      ansible.builtin.shell: "{{ pqc_ssh_sshd_bin }} -t && systemctl reload {{ 'ssh' if ansible_facts.os_family == 'Debian' else 'sshd' }}"
+      changed_when: true
+
+    - name: Fail after rollback
+      ansible.builtin.fail:
+        msg: "{{ inventory_hostname }}: PQ KEX change failed and was rolled back"
