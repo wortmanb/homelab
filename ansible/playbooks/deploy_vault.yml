@@ -100,7 +100,7 @@
     - name: Fetch Vault TLS certificate to the controller
       fetch:
         src: "{{ vault_tls_dir }}/vault-cert.pem"
-        dest: "{{ lookup('env', 'HOME') }}/.vault/vault-ca.pem"
+        dest: "{{ lookup('env', 'HOME') }}/.config/vault/vault-ca.pem"
         flat: yes
 
     - name: Create Vault configuration file
