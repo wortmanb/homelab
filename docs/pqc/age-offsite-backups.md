@@ -19,7 +19,7 @@ deployment on any host, Elasticsearch snapshot hardening, TrueNAS dataset audit 
   leaves the lab (e.g. the MinIO `es-migration` repo, a repo copied for offsite, vzdump archives, Vault raft snapshots).
   `scripts/backup/age-export.sh` refuses non-`age1pq1` recipients, so it cannot silently fall back to classical X25519.
 * **Not feasible in-path:** Elasticsearch snapshot repositories (S3 and MinIO) write directly from the nodes; there is no hook
-  for client-side encryption (ES removed encrypted repos from OSS; the encrypted-repository plugin is a
+  for client-side encryption (the encrypted-repository feature is a
   Platinum feature and uses AES-GCM with a keystore key, not age). Alternatives, in order of preference:
   1. Treat the live repo as working data. Offsite copy = `age-export.sh` of the repo directory (mc mirror or `rsync`
      to a staging dir, then encrypt) via the systemd timer. Restore = decrypt then register as an `fs`/`s3` repo.
