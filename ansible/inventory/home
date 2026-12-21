@@ -36,3 +36,13 @@ radarr ansible_host=192.168.10.209
 sonarr ansible_host=192.168.10.253
 media ansible_host=192.168.10.200
 qbt ansible_host=192.168.10.210
+
+# HCB-526 PKI groups. internal_ca must hold exactly one host with Docker
+# (proposed: infra, pending owner decision). Leave empty until approved.
+[acme_hosts]
+infra
+
+[internal_ca]
+# infra
+
+[internal_leaf]

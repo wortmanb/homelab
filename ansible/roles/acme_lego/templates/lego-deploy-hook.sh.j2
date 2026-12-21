@@ -1,0 +1,12 @@
+#!/bin/bash
+# Managed by Ansible (acme_lego). lego exports LEGO_CERT_PATH / LEGO_CERT_KEY_PATH.
+set -euo pipefail
+d={{ lego_deploy_dir }}
+install -m 0644 -o {{ lego_deploy_owner }} -g {{ lego_deploy_group }} "$LEGO_CERT_PATH" "$d/fullchain.pem.new"
+install -m 0640 -o {{ lego_deploy_owner }} -g {{ lego_deploy_group }} "$LEGO_CERT_KEY_PATH" "$d/privkey.pem.new"
+# Keep the previous pair for rollback, then swap.
+[ -f "$d/fullchain.pem" ] && cp -p "$d/fullchain.pem" "$d/fullchain.pem.prev" && cp -p "$d/privkey.pem" "$d/privkey.pem.prev"
+mv "$d/privkey.pem.new" "$d/privkey.pem"; mv "$d/fullchain.pem.new" "$d/fullchain.pem"
+{% for s in lego_reload_services %}
+systemctl reload {{ s }}
+{% endfor %}

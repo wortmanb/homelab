@@ -1,0 +1,10 @@
+---
+# HCB-526: public ACME (Let's Encrypt) via Cloudflare DNS-01 on `infra`.
+# Needs lego_sha256, acme_email, lego_domains (host_vars). First issuance is
+# opt-in: -e lego_issue_now=true. Usage:
+#   ansible-playbook playbooks/deploy_acme_lego.yml -i inventory/home --limit infra --check --diff
+- name: Deploy ACME DNS-01 pipeline
+  hosts: acme_hosts
+  become: true
+  roles:
+    - role: ../roles/acme_lego

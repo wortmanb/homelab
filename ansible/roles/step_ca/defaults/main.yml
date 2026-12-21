@@ -1,0 +1,13 @@
+---
+step_ca_image: "smallstep/step-ca:0.28.4"   # pin by digest before production use
+step_ca_dir: /opt/step-ca
+step_ca_dns_names: ["ca.lab.thewortmans.org"]
+step_ca_port: 9000
+step_ca_provisioner: "ansible-jwk"
+# Passwords are read from Vault on the controller and written 0600; never argv.
+step_ca_vault_url: "{{ vault_addr | default('https://192.168.10.101:8200') }}"
+step_ca_vault_path: "homelab/internal-ca"   # keys: ca_password, provisioner_password
+step_ca_root_lifetime: 87600h               # 10 years
+step_ca_intermediate_lifetime: 17520h       # 2 years
+step_ca_leaf_default: "{{ pki_leaf_lifetime }}"
+step_ca_leaf_max: "{{ pki_leaf_lifetime }}"

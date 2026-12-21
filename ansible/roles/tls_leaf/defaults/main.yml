@@ -1,0 +1,13 @@
+---
+step_cli_version: "0.28.6"
+step_cli_sha256: ""           # sha256 of step-cli_<ver>-1_amd64.deb; role refuses without it
+tls_leaf_dir: /etc/ssl/internal
+tls_leaf_cn: "{{ inventory_hostname }}.lab.thewortmans.org"
+tls_leaf_sans: ["{{ tls_leaf_cn }}", "{{ ansible_host | default(inventory_hostname) }}"]
+tls_leaf_owner: root
+tls_leaf_group: root
+tls_leaf_mode_key: "0640"
+tls_leaf_reload_cmd: ""       # e.g. "systemctl reload nginx"; empty = consumer rereads files itself (ES)
+tls_leaf_ca_host: "{{ groups['internal_ca'][0] | default('') }}"
+tls_leaf_provisioner: "{{ step_ca_provisioner | default('ansible-jwk') }}"
+tls_leaf_root_file: "{{ playbook_dir }}/../files/internal-ca-root.crt"

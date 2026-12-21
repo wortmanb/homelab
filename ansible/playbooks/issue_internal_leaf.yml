@@ -1,0 +1,10 @@
+---
+# HCB-526: issue + auto-renew an internal-CA leaf. Does not touch service config.
+# Usage (one host at a time):
+#   ansible-playbook playbooks/issue_internal_leaf.yml -i inventory/home --limit es01
+- name: Issue internal leaf certificate
+  hosts: "{{ target | default('internal_leaf') }}"
+  become: true
+  serial: 1
+  roles:
+    - role: ../roles/tls_leaf

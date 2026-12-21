@@ -1,0 +1,11 @@
+[Unit]
+Description=lego ACME issue/renew
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/lego/cloudflare.env
+ExecStart=/usr/local/sbin/lego-run
+NoNewPrivileges=true
+ProtectHome=true

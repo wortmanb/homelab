@@ -1,0 +1,14 @@
+#!/bin/bash
+# Managed by Ansible (acme_lego). Issues on first run, renews afterwards.
+# ARI (--ari-enable) lets Let's Encrypt say when to renew; --days is the fallback.
+set -euo pipefail
+common=(--path {{ lego_path }} --email {{ lego_email }} --server {{ lego_server }}
+  --accept-tos --dns cloudflare --key-type {{ pki_lego_key_type | default('ec384') }}
+{% for d in lego_domains %}  --domains {{ d }}
+{% endfor %})
+if [ -f "{{ lego_path }}/certificates/{{ lego_cert_name }}.crt" ]; then
+  exec /usr/local/bin/lego "${common[@]}" renew --days {{ lego_renew_days }} --ari-enable \
+    --renew-hook /usr/local/sbin/lego-deploy-hook
+else
+  exec /usr/local/bin/lego "${common[@]}" run --run-hook /usr/local/sbin/lego-deploy-hook
+fi

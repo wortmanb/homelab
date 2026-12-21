@@ -1,0 +1,9 @@
+# Managed by Ansible (step_ca)
+services:
+  step-ca:
+    image: {{ step_ca_image }}
+    user: "1000"
+    restart: unless-stopped
+    ports: ["{{ step_ca_port }}:{{ step_ca_port }}"]
+    command: ["/usr/local/bin/step-ca", "--password-file", "/home/step/secrets/ca_password", "/home/step/config/ca.json"]
+    volumes: ["{{ step_ca_dir }}:/home/step"]

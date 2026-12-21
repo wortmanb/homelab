@@ -1,0 +1,10 @@
+[Unit]
+Description=Renew internal-CA leaf certificate
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/step ca renew --ca-url {{ pki_ca_url }} --root {{ tls_leaf_dir }}/root_ca.crt \
+  --expires-in {{ pki_renew_before }} --force \
+{% if tls_leaf_reload_cmd %}  --exec "{{ tls_leaf_reload_cmd }}" \
+{% endif %}  {{ tls_leaf_dir }}/leaf.crt {{ tls_leaf_dir }}/leaf.key

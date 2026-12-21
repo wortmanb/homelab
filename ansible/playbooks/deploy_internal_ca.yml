@@ -1,0 +1,10 @@
+---
+# HCB-526: single internal CA (step-ca, ECDSA P-384, leaves <= 30 days).
+# Targets the `internal_ca` inventory group (one host, needs Docker).
+# Changes a host: run only with approval. Usage:
+#   ansible-playbook playbooks/deploy_internal_ca.yml -i inventory/home --limit <ca-host> --check --diff
+- name: Deploy internal CA
+  hosts: internal_ca
+  become: true
+  roles:
+    - role: ../roles/step_ca

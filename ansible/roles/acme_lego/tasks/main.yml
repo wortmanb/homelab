@@ -1,0 +1,87 @@
+---
+# Installs lego, a DNS-01 (Cloudflare) issuer, and a systemd renewal timer.
+# Public ACME CA (Let's Encrypt) only; internal names use the step_ca role.
+- name: Refuse to run without a verified lego checksum, ACME email and domains
+  ansible.builtin.assert:
+    that:
+      - lego_sha256 | length == 64
+      - lego_email | length > 0
+      - lego_domains | length > 0
+    fail_msg: "Set lego_sha256, lego_email (acme_email) and lego_domains."
+
+- name: Install lego (checksum verified)
+  ansible.builtin.get_url:
+    url: "https://github.com/go-acme/lego/releases/download/v{{ lego_version }}/lego_v{{ lego_version }}_linux_amd64.tar.gz"
+    dest: "/var/tmp/lego-{{ lego_version }}.tar.gz"
+    checksum: "sha256:{{ lego_sha256 }}"
+    mode: "0644"
+  register: lego_dl
+
+- name: Unpack lego
+  ansible.builtin.unarchive:
+    src: "/var/tmp/lego-{{ lego_version }}.tar.gz"
+    dest: /usr/local/bin
+    include: [lego]
+    remote_src: true
+    mode: "0755"
+  when: lego_dl is changed
+
+- name: Directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    mode: "{{ item.mode }}"
+    owner: root
+    group: "{{ item.group | default('root') }}"
+  loop:
+    - { path: /etc/lego, mode: "0700" }
+    - { path: "{{ lego_path }}", mode: "0700" }
+    - { path: "{{ lego_deploy_dir }}", mode: "0750", group: "{{ lego_deploy_group }}" }
+
+- name: Cloudflare token env file (read from Vault; never in argv, logs or git)
+  ansible.builtin.copy:
+    content: "CLOUDFLARE_DNS_API_TOKEN={{ cf_token }}\n"
+    dest: /etc/lego/cloudflare.env
+    mode: "0600"
+    owner: root
+  vars:
+    cf_token: >-
+      {{ lookup('community.hashi_vault.vault_kv2_get', lego_vault_secret_path,
+      engine_mount_point='secret', url=lego_vault_url).secret[lego_vault_secret_key] }}
+  no_log: true
+
+- name: Deploy hook (copies cert to deploy dir, reloads consumers)
+  ansible.builtin.template:
+    src: lego-deploy-hook.sh.j2
+    dest: /usr/local/sbin/lego-deploy-hook
+    mode: "0750"
+
+- name: Issue/renew wrapper
+  ansible.builtin.template:
+    src: lego-run.sh.j2
+    dest: /usr/local/sbin/lego-run
+    mode: "0750"
+
+- name: systemd units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: "0644"
+  loop: [lego-renew.service, lego-renew.timer]
+  notify: Reload systemd
+
+- name: Flush handlers so units exist
+  ansible.builtin.meta: flush_handlers
+
+- name: First issuance when no certificate exists yet (consumes ACME rate limit; run deliberately)
+  ansible.builtin.systemd:
+    name: lego-renew.service
+    state: started
+  when: lego_issue_now | default(false) | bool
+  # Check with: journalctl -u lego-renew
+
+- name: Enable renewal timer
+  ansible.builtin.systemd:
+    name: lego-renew.timer
+    enabled: true
+    state: started

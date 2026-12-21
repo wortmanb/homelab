@@ -32,8 +32,8 @@ server {
 
 {% if 'https' in service.name %}
     # Self-signed certificate (replace with proper certs in production)
-    ssl_certificate /etc/ssl/certs/ssl-cert-snakeoil.pem;
-    ssl_certificate_key /etc/ssl/private/ssl-cert-snakeoil.key;
+    ssl_certificate {{ nginx_ssl_certificate }};
+    ssl_certificate_key {{ nginx_ssl_certificate_key }};
 
     # SSL Settings
     ssl_protocols TLSv1.2 TLSv1.3;

@@ -1,0 +1,13 @@
+[Unit]
+Description=step-ca internal CA (container)
+Requires=docker.service
+After=docker.service network-online.target
+
+[Service]
+WorkingDirectory={{ step_ca_dir }}
+ExecStart=/usr/bin/docker compose up
+ExecStop=/usr/bin/docker compose down
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

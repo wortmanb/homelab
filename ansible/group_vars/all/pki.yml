@@ -1,0 +1,11 @@
+---
+# Single place to choose the certificate algorithm (HCB-526).
+# To move to ML-DSA once step-ca/Go/OpenSSL clients support it, change these
+# and re-run the step_ca and tls_leaf roles; nothing else hard-codes a key type.
+pki_key_type: EC          # step: --kty
+pki_key_curve: P-384      # step: --crv (ignored for non-EC types)
+pki_lego_key_type: ec384  # lego: --key-type (public ACME CAs)
+pki_leaf_lifetime: 720h   # 30 days, the ceiling for internal leaves
+pki_renew_before: 240h    # renew when <10 days remain
+pki_ca_url: "https://ca.lab.thewortmans.org:9000"
+pki_ca_name: "Homelab Internal CA"

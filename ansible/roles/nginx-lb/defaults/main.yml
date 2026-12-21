@@ -92,3 +92,9 @@ grafana_service:
   node_port: 30030
   listen_port: 80
   server_name: "grafana.lab.thewortmans.org"
+
+# TLS material for the *-https listeners. Default is the distro snake-oil pair
+# (current behaviour). The HCB-526 migration points these at the internal-CA
+# leaf (/etc/ssl/internal/leaf.{crt,key}); rollback = unset the override.
+nginx_ssl_certificate: /etc/ssl/certs/ssl-cert-snakeoil.pem
+nginx_ssl_certificate_key: /etc/ssl/private/ssl-cert-snakeoil.key

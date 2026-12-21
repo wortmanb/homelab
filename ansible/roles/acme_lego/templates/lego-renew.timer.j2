@@ -1,0 +1,10 @@
+[Unit]
+Description=Twice-daily lego renewal check (ARI-aware)
+
+[Timer]
+OnCalendar={{ lego_timer_oncalendar }}
+RandomizedDelaySec={{ lego_timer_random_delay }}
+Persistent=true
+
+[Install]
+WantedBy=timers.target

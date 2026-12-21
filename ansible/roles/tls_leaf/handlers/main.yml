@@ -1,0 +1,4 @@
+---
+- name: Reload systemd (tls_leaf)
+  ansible.builtin.systemd:
+    daemon_reload: true

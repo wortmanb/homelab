@@ -1,0 +1,103 @@
+---
+# HCB-526: move Elasticsearch HTTP TLS from the auto-configured RSA http.p12 to the
+# internal-CA ECDSA leaf. ONE HOST AT A TIME (serial: 1), cluster must be green
+# before and after each host. Requires issue_internal_leaf.yml to have run for the
+# host, and clients (Kibana, Fleet outputs, Beats, scripts) to trust the new root
+# (Fleet: ca_trusted_fingerprint) BEFORE this runs, or they will fail verification.
+#
+# Rollback (per host): ansible-playbook ... -e es_http_tls_rollback=true --limit <host>
+#   restores the elasticsearch.yml backup taken here and restarts that node.
+#
+# Usage: ansible-playbook playbooks/migrate_es_http_tls.yml -i inventory/home --limit es01
+- name: Migrate ES HTTP TLS to internal CA
+  hosts: elasticsearch_all
+  become: true
+  serial: 1
+  vars:
+    es_conf: /etc/elasticsearch/elasticsearch.yml
+    es_leaf_dir: /etc/ssl/internal
+    es_api: "https://{{ ansible_host | default(inventory_hostname) }}:9200"
+    es_http_tls_rollback: false
+  tasks:
+    - name: Cluster must be green (or yellow on single-node) before touching this host
+      ansible.builtin.uri:
+        url: "{{ es_api }}/_cluster/health"
+        user: "{{ elasticsearch_username }}"
+        password: "{{ elasticsearch_password }}"
+        force_basic_auth: true
+        validate_certs: false
+      register: _h
+      failed_when: _h.json.status != 'green'
+      no_log: true
+
+    - name: Rollback path
+      when: es_http_tls_rollback | bool
+      block:
+        - name: Find newest backup
+          ansible.builtin.find:
+            paths: /etc/elasticsearch
+            patterns: "elasticsearch.yml.pre-hcb526.*"
+          register: _bk
+        - name: Restore
+          ansible.builtin.copy:
+            src: "{{ (_bk.files | sort(attribute='mtime') | last).path }}"
+            dest: "{{ es_conf }}"
+            remote_src: true
+            owner: root
+            group: elasticsearch
+            mode: "0660"
+          notify: Restart elasticsearch
+        - ansible.builtin.meta: flush_handlers
+
+    - name: Migrate
+      when: not (es_http_tls_rollback | bool)
+      block:
+        - name: Leaf readable by elasticsearch
+          ansible.builtin.file:
+            path: "{{ es_leaf_dir }}/leaf.key"
+            group: elasticsearch
+            mode: "0640"
+        - name: Backup elasticsearch.yml (rollback point)
+          ansible.builtin.copy:
+            src: "{{ es_conf }}"
+            dest: "{{ es_conf }}.pre-hcb526.{{ ansible_date_time.epoch }}"
+            remote_src: true
+            mode: preserve
+        - name: Switch http.ssl keystore -> PEM (internal-CA leaf)
+          ansible.builtin.replace:
+            path: "{{ es_conf }}"
+            regexp: '(?m)^(\s*)keystore\.path: certs/http\.p12\n'
+            replace: |
+              \1certificate: {{ es_leaf_dir }}/leaf.crt
+              \1key: {{ es_leaf_dir }}/leaf.key
+              \1certificate_authorities: ["{{ es_leaf_dir }}/root_ca.crt"]
+          notify: Restart elasticsearch
+        - ansible.builtin.meta: flush_handlers
+
+    - name: Wait for node and green cluster
+      ansible.builtin.uri:
+        url: "{{ es_api }}/_cluster/health?wait_for_status=green&timeout=120s"
+        user: "{{ elasticsearch_username }}"
+        password: "{{ elasticsearch_password }}"
+        force_basic_auth: true
+        validate_certs: false
+      register: _after
+      until: _after.status == 200 and _after.json.status == 'green'
+      retries: 20
+      delay: 15
+      no_log: true
+
+    - name: Re-probe (read-only; paste output into the issue)
+      ansible.builtin.command: "{{ playbook_dir }}/../../scripts/probe-tls.sh {{ ansible_host | default(inventory_hostname) }}:9200"
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      register: _probe
+    - ansible.builtin.debug:
+        var: _probe.stdout_lines
+
+  handlers:
+    - name: Restart elasticsearch
+      ansible.builtin.systemd:
+        name: elasticsearch
+        state: restarted

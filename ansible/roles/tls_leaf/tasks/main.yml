@@ -1,0 +1,102 @@
+---
+# Issues a short-lived leaf from the internal CA and keeps it renewed by a timer.
+# It does NOT change any service configuration: consumers are switched by the
+# per-service migration playbooks, one host at a time, with rollback.
+- name: Require checksum and CA host
+  ansible.builtin.assert:
+    that:
+      - step_cli_sha256 | length == 64
+      - tls_leaf_ca_host | length > 0
+      - tls_leaf_root_file is file
+    fail_msg: "Set step_cli_sha256, put an internal_ca host in inventory, run step_ca first (root file)."
+
+- name: Download step CLI
+  ansible.builtin.get_url:
+    url: "https://github.com/smallstep/cli/releases/download/v{{ step_cli_version }}/step-cli_{{ step_cli_version }}-1_amd64.deb"
+    dest: "/var/tmp/step-cli_{{ step_cli_version }}.deb"
+    checksum: "sha256:{{ step_cli_sha256 }}"
+    mode: "0644"
+
+- name: Install step CLI
+  ansible.builtin.apt:
+    deb: "/var/tmp/step-cli_{{ step_cli_version }}.deb"
+
+- name: Cert directory
+  ansible.builtin.file:
+    path: "{{ tls_leaf_dir }}"
+    state: directory
+    mode: "0750"
+    owner: "{{ tls_leaf_owner }}"
+    group: "{{ tls_leaf_group }}"
+
+- name: Install root CA (public)
+  ansible.builtin.copy:
+    src: "{{ tls_leaf_root_file }}"
+    dest: "{{ tls_leaf_dir }}/root_ca.crt"
+    mode: "0644"
+
+- name: Check for an existing leaf
+  ansible.builtin.stat:
+    path: "{{ tls_leaf_dir }}/leaf.crt"
+  register: _leaf
+
+- name: One-time token (generated on the CA host; valid 5 minutes, single use)
+  ansible.builtin.command:
+    cmd: >-
+      docker run --rm -u 1000 -v {{ step_ca_dir | default('/opt/step-ca') }}:/home/step
+      {{ step_ca_image | default('smallstep/step-ca') }}
+      step ca token {{ tls_leaf_cn }}
+      {% for s in tls_leaf_sans %}--san {{ s }} {% endfor %}
+      --provisioner {{ tls_leaf_provisioner }}
+      --password-file secrets/provisioner_password
+      --ca-config config/ca.json --root certs/root_ca.crt
+      --ca-url https://localhost:{{ step_ca_port | default(9000) }}
+      --not-after {{ pki_leaf_lifetime }}
+  delegate_to: "{{ tls_leaf_ca_host }}"
+  register: _token
+  no_log: true
+  changed_when: false
+  when: not _leaf.stat.exists
+
+- name: Issue leaf (key generated locally with pki_key_type/curve)
+  ansible.builtin.command:
+    argv:
+      - step
+      - ca
+      - certificate
+      - "{{ tls_leaf_cn }}"
+      - "{{ tls_leaf_dir }}/leaf.crt"
+      - "{{ tls_leaf_dir }}/leaf.key"
+      - "--kty={{ pki_key_type }}"
+      - "--curve={{ pki_key_curve }}"
+      - "--ca-url={{ pki_ca_url }}"
+      - "--root={{ tls_leaf_dir }}/root_ca.crt"
+      - "--token={{ _token.stdout }}"  # single-use, 5 min; deliberate, documented exception
+    creates: "{{ tls_leaf_dir }}/leaf.crt"
+  no_log: true
+  when: not _leaf.stat.exists
+
+- name: Leaf permissions
+  ansible.builtin.file:
+    path: "{{ tls_leaf_dir }}/{{ item.f }}"
+    mode: "{{ item.m }}"
+    owner: "{{ tls_leaf_owner }}"
+    group: "{{ tls_leaf_group }}"
+  loop:
+    - { f: leaf.crt, m: "0644" }
+    - { f: leaf.key, m: "{{ tls_leaf_mode_key }}" }
+
+- name: Renewal service and timer (mTLS renew with the existing cert; no token needed)
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: "0644"
+  loop: [step-renew.service, step-renew.timer]
+  notify: Reload systemd (tls_leaf)
+
+- name: Enable renewal timer
+  ansible.builtin.systemd:
+    name: step-renew.timer
+    enabled: true
+    state: started
+    daemon_reload: true

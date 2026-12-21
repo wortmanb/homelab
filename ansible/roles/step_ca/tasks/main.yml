@@ -1,0 +1,131 @@
+---
+# Single internal CA (step-ca, container on the internal_ca host). Keys use
+# pki_key_type / pki_key_curve from group_vars/all/pki.yml.
+- name: Docker must already be present
+  ansible.builtin.command: docker --version
+  changed_when: false
+
+- name: Directories
+  ansible.builtin.file:
+    path: "{{ step_ca_dir }}/{{ item }}"
+    state: directory
+    mode: "0700"
+    owner: "1000"
+  loop: ["", config, certs, secrets, db]
+
+- name: CA and provisioner passwords from Vault
+  ansible.builtin.copy:
+    content: "{{ lookup('community.hashi_vault.vault_kv2_get', step_ca_vault_path, engine_mount_point='secret', url=step_ca_vault_url).secret[item.key] }}"
+    dest: "{{ step_ca_dir }}/secrets/{{ item.file }}"
+    mode: "0600"
+    owner: "1000"
+  loop:
+    - { key: ca_password, file: ca_password }
+    - { key: provisioner_password, file: provisioner_password }
+  loop_control:
+    label: "{{ item.file }}"
+  no_log: true
+
+- name: Create root CA
+  ansible.builtin.command:
+    argv:
+      - docker
+      - run
+      - --rm
+      - -u
+      - "1000"
+      - -v
+      - "{{ step_ca_dir }}:/home/step"
+      - "{{ step_ca_image }}"
+      - step
+      - certificate
+      - create
+      - "{{ pki_ca_name }} Root"
+      - certs/root_ca.crt
+      - secrets/root_ca_key
+      - --profile=root-ca
+      - "--kty={{ pki_key_type }}"
+      - "--curve={{ pki_key_curve }}"
+      - "--not-after={{ step_ca_root_lifetime }}"
+      - --password-file=secrets/ca_password
+  args:
+    creates: "{{ step_ca_dir }}/certs/root_ca.crt"
+  notify: Restart step-ca
+
+- name: Create intermediate CA
+  ansible.builtin.command:
+    argv:
+      - docker
+      - run
+      - --rm
+      - -u
+      - "1000"
+      - -v
+      - "{{ step_ca_dir }}:/home/step"
+      - "{{ step_ca_image }}"
+      - step
+      - certificate
+      - create
+      - "{{ pki_ca_name }} Intermediate"
+      - certs/intermediate_ca.crt
+      - secrets/intermediate_ca_key
+      - --profile=intermediate-ca
+      - --ca=certs/root_ca.crt
+      - --ca-key=secrets/root_ca_key
+      - --ca-password-file=secrets/ca_password
+      - "--kty={{ pki_key_type }}"
+      - "--curve={{ pki_key_curve }}"
+      - "--not-after={{ step_ca_intermediate_lifetime }}"
+      - --password-file=secrets/ca_password
+  args:
+    creates: "{{ step_ca_dir }}/certs/intermediate_ca.crt"
+  notify: Restart step-ca
+
+- name: ca.json
+  ansible.builtin.template:
+    src: ca.json.j2
+    dest: "{{ step_ca_dir }}/config/ca.json"
+    mode: "0600"
+    owner: "1000"
+  notify: Restart step-ca
+
+- name: Add JWK provisioner (once)
+  ansible.builtin.shell: |
+    docker run --rm -u 1000 -v {{ step_ca_dir }}:/home/step {{ step_ca_image }} \
+      step ca provisioner add {{ step_ca_provisioner }} --type JWK --create \
+      --password-file=secrets/provisioner_password --ca-config=config/ca.json \
+      --x509-default-dur={{ step_ca_leaf_default }} --x509-max-dur={{ step_ca_leaf_max }}
+  args:
+    creates: "{{ step_ca_dir }}/.provisioner-added"
+  register: _prov
+  notify: Restart step-ca
+
+- name: Mark provisioner added
+  ansible.builtin.file:
+    path: "{{ step_ca_dir }}/.provisioner-added"
+    state: touch
+    mode: "0600"
+  when: _prov is changed
+
+- name: Compose file and unit
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    mode: "0644"
+  loop:
+    - { src: docker-compose.yml.j2, dest: "{{ step_ca_dir }}/docker-compose.yml" }
+    - { src: step-ca.service.j2, dest: /etc/systemd/system/step-ca.service }
+  notify: Restart step-ca
+
+- name: Enable step-ca
+  ansible.builtin.systemd:
+    name: step-ca
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Publish root certificate to the controller (public data)
+  ansible.builtin.fetch:
+    src: "{{ step_ca_dir }}/certs/root_ca.crt"
+    dest: "{{ playbook_dir }}/../files/internal-ca-root.crt"
+    flat: true
