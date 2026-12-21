@@ -1,0 +1,3 @@
+# age post-quantum hybrid (ML-KEM-768 + X25519) PUBLIC recipients for homelab offsite backups.
+# PLACEHOLDER: no real key yet. Generate it per docs/pqc/age-offsite-backups.md section 4,
+# store the identity in Vault, then replace this comment block with the single age1pq1... line.

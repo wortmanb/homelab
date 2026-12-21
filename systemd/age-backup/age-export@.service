@@ -1,0 +1,11 @@
+[Unit]
+Description=Encrypt %i export with age (ML-KEM-768 + X25519) before offsite copy
+ConditionPathExists=/etc/age-backup/%i.env
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/age-backup/%i.env
+# /etc/age-backup/<job>.env defines SRC and DEST (and optionally AGE_RECIPIENTS)
+ExecStart=/usr/local/sbin/age-export.sh ${SRC} ${DEST}
+Nice=10
+IOSchedulingClass=idle
