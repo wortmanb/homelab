@@ -17,7 +17,7 @@ This guide explains how to integrate Ansible with your standalone Vault server f
 # Export your Vault token
 export VAULT_ADDR=https://vault.lab.thewortmans.org:8200
 export VAULT_TOKEN=<your-vault-token>
-export VAULT_CACERT=~/.config/vault/vault-ca.pem   # see "Trusting the Vault certificate"
+export VAULT_CACERT=~/.config/vault/vault-ca.pem
 
 # Run playbook
 ansible-playbook -i inventory playbook.yml
@@ -178,15 +178,16 @@ so every client has to trust it explicitly. This also blocks
 ### Trusting the Vault certificate
 
 `deploy_vault.yml` fetches the cert to `~/.config/vault/vault-ca.pem` on the controller.
-To copy it by hand onto any other client:
+To copy it by hand onto any other client, run the commands below. Use `~/.config/vault`, not
+`~/.vault`, because the Vault CLI reads `~/.vault` as its config file. Check the printed fingerprint
+against the server's, and add the two `export` lines to your shell rc.
 
 ```bash
-mkdir -p ~/.config/vault   # not ~/.vault: the Vault CLI reads that path as its config file
+mkdir -p ~/.config/vault
 ssh bret@192.168.10.101 'sudo cat /etc/vault.d/tls/vault-cert.pem' > ~/.config/vault/vault-ca.pem
-openssl x509 -in ~/.config/vault/vault-ca.pem -noout -fingerprint -sha256   # compare with the server
-
+openssl x509 -in ~/.config/vault/vault-ca.pem -noout -fingerprint -sha256
 export VAULT_ADDR=https://vault.lab.thewortmans.org:8200
-export VAULT_CACERT=~/.config/vault/vault-ca.pem   # add both to your shell rc
+export VAULT_CACERT=~/.config/vault/vault-ca.pem
 vault status
 ```
 
