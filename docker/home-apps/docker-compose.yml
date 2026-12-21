@@ -1,16 +1,45 @@
-version: '3.8'
+# Home apps stack — docker.lab.thewortmans.org
+#
+# CHANGES FOR CLOUDFLARE ZERO TRUST are marked with "# CF:" comments.
+# Everything else is your original file, untouched.
+#
+# `version:` removed — it's obsolete in Compose v2 and emits a warning.
 
 services:
+  cloudflared:
+    # CF: new service. Remotely-managed tunnel — all ingress rules live in the
+    # Zero Trust dashboard, so there's no config.yml to maintain here.
+    # PQC (HCB-519): pinned, not :latest. Bump deliberately; see docker/cloudflared/README.md.
+    image: cloudflare/cloudflared:2026.10.7
+    container_name: cloudflared
+    restart: unless-stopped
+    # --post-quantum: require X25519MLKEM768 on the edge connection (QUIC only).
+    command: tunnel --no-autoupdate --post-quantum --metrics 0.0.0.0:2000 run
+    environment:
+      - TUNNEL_TOKEN=${TUNNEL_TOKEN:?set TUNNEL_TOKEN in .env}
+    depends_on:
+      - mealie
+      - actualbudget
+    networks:
+      - home-apps-net
+
   actualbudget:
     image: actualbudget/actual-server:latest
     container_name: actualbudget
     ports:
+      # CF: consider "127.0.0.1:5006:5006". As published, anything on the LAN
+      # reaches Actual directly and skips Cloudflare Access entirely. Keep the
+      # open binding only if you want that LAN escape hatch on purpose.
       - "5006:5006"
     volumes:
       - actualbudget_data:/data
     restart: unless-stopped
     environment:
       - ACTUAL_PORT=5006
+      # CF: without this, Actual sees cloudflared's container IP as the client
+      # for every request — rate limiting fires early and logs are useless.
+      # RFC1918 ranges cover whatever subnet Docker assigns to home-apps-net.
+      - ACTUAL_TRUSTED_PROXIES=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
     networks:
       - home-apps-net
 
@@ -22,18 +51,33 @@ services:
     depends_on:
       - mealie-postgres
     ports:
+      # CF: same consideration as Actual — "127.0.0.1:9925:9000" to force all
+      # traffic through Access.
       - "9925:9000"
     volumes:
       - mealie_data:/app/data/
     restart: unless-stopped
     environment:
-      - ALLOW_SIGNUP=true
+      # CF: was `true`. This app is about to be reachable from the internet;
+      # open signup behind Access means any allowed identity can self-provision,
+      # and it's an own-goal if an Access policy is ever misconfigured.
+      - ALLOW_SIGNUP=false
       - PUID=1000
       - PGID=1000
       - TZ=America/New_York
       - MAX_WORKERS=1
       - WEB_CONCURRENCY=1
-      - BASE_URL=http://localhost:9925
+      # CF: was http://localhost:9925. This MUST be the external URL — Mealie
+      # builds share links, password-reset emails and OIDC redirects from it.
+      # Leaving it as localhost is the #1 cause of "login just reloads the page"
+      # behind a reverse proxy.
+      - BASE_URL=https://mealie.bwortman.us
+      # CF: trust X-Forwarded-* from cloudflared so Gunicorn knows the request
+      # arrived over https. Without it Mealie generates http:// redirects.
+      # Gunicorn reads this env var natively, but Mealie doesn't document it —
+      # if you still get http redirects, override the command instead:
+      #   command: ["uvicorn","mealie.app:app","--host","0.0.0.0","--port","9000","--forwarded-allow-ips=*"]
+      - FORWARDED_ALLOW_IPS=*
       - DB_ENGINE=postgres
       - POSTGRES_SERVER=mealie-postgres
       - POSTGRES_PORT=5432
@@ -108,6 +152,9 @@ services:
       PAPERLESS_TIME_ZONE: America/New_York
       PAPERLESS_OCR_LANGUAGE: eng
       PAPERLESS_SECRET_KEY: change-me-to-a-secure-secret-key
+      # CF: if you later expose Paperless through the tunnel, this needs to
+      # become https://paperless.bwortman.us and you'll want
+      # PAPERLESS_CSRF_TRUSTED_ORIGINS + PAPERLESS_USE_X_FORWARD_HOST=true.
       PAPERLESS_URL: http://localhost:8010
       PAPERLESS_ADMIN_USER: admin
       PAPERLESS_ADMIN_PASSWORD: admin
@@ -159,3 +206,4 @@ volumes:
 networks:
   home-apps-net:
     driver: bridge
+
